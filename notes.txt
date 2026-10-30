@@ -1,0 +1,5 @@
+The asyncio module has netorking capabilities: https://docs.python.org/3/library/asyncio-stream.html
+VisualTkinter may be of use: https://visualtkinter.com/designer
+Recommended: type hinting
+    Ex: foo: str = 'bar'
+- SRH
