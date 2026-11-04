@@ -1,8 +1,6 @@
 from hashlib import pbkdf2_hmac
-import secrets
-import string
-import pickle   # Store python objects as a binary file
-import time     #
+import secrets, string, time, pickle
+# Pickle: Store python objects as a binary file
 
 users: dict[str,tuple[str,bytes]]
 """
@@ -15,7 +13,7 @@ def checkUser(usr: str)->bool:
     """
     return usr in users.keys()
 
-def addUser(usr: str, psswd: str)->None:
+def addUser(usr: str, psswd: str)->None: #(usr: tuple[str,tuple[str,bytes]])->None:
     """
     Add a new user with the given password.
     """
@@ -28,7 +26,14 @@ def verifyPassword(usr: str, psswd: str)->bool:
     """
     Returns true if the hash of the provided password matches the stored password hash.
     """
-    if checkUser(usr):
-        hasher = pbkdf2_hmac('sha256', psswd.encode(), users[usr][1], 500000)
-        return users[usr][0] == hasher.hex()
-    return False
+    hasher = pbkdf2_hmac('sha256', psswd.encode(), users[usr][1], 500000)
+    return users[usr][0] == hasher.hex()
+
+def deserializeUsr(fileName: str)->tuple[str,str]:
+    """
+    Deserialize a users file.
+    """
+    out: tuple[str,str]
+    with open(fileName, 'rb') as f:
+        out = pickle.load(f)
+    return out
