@@ -1,4 +1,4 @@
-import asyncio, socket, queue
+import asyncio, socket, queue, time, psutil
 from pathlib import Path
 from datetime import date, datetime
 
@@ -12,17 +12,12 @@ Log collected data to a file created on server startup.
     Maybe include time stamps.
     
 To Implement: 
-    packageSysData()
-    _parseSysData()
-    queueLogSysData()
+    timeMonitor()
 """
 
-_logQueue: queue.Queue = queue.Queue() # Queue to allow logging events from async functions
-_sysDataQueue: queue.Queue = queue.Queue() # Queue to allow logging data from multiple connections
-
-def createLogFile(prefix: str = "")->str:
+def _createLogFile(prefix: str = "")->str:
     """
-    Create log file of the name <date>_<num>.log where <date> it the current date
+    Create log file of the name <prefix><date>_<num>.log where <date> it the current date
         and <num> the number of files made on <date>.
     Returns the name of the log file for use elsewhere.
     """
@@ -35,44 +30,96 @@ def createLogFile(prefix: str = "")->str:
     open(logPath.name, "wt").close()
     return logPath.name
 
+
 def _createEvent(event: str)->str:
     """
-    Creates an event to be logged in the log file
+    Creates an event to be logged in the log file.
     Do not use outside eventLogging.py
     """
     return f"{datetime.today()}: {event}"
 
-def packageSysData():
-    pass
+class SysMonitor:
+    """
+    System Monitor Class
+    Server should create one instance of this class.
+    """
 
-def _parseSysData():
-    pass
+    def __init__(self):
+        self._SYSLOGPATH: str = _createLogFile("sysData")
+        self._EVENTLOGPATH: str = _createLogFile("eventLog")
+        self._LOGQUEUE: queue.Queue = queue.Queue() # Queue to allow logging events from async functions
+        self._SYSDATAQUEUE: queue.Queue = queue.Queue() # Queue to allow logging data from multiple connections
+        self._DOLOGGING: bool = False
 
-def queueLogEvent(event: str)->None:
-    """
-    Adds <event> to _logQueue
+    def toggleLogging(self)->None:
+        self._DOLOGGING = not self._DOLOGGING
 
-    Should be called from asynchronous functions
-    """
-    _logQueue.put(_createEvent(event))
+    def getLoggingStatus(self)->bool:
+        return self._DOLOGGING
 
-def queueLogSysData(data: None)->None:
-    """
-    Adds <data> to _sysDataQueue
-    """
-    pass
+    async def timeMonitor(self):
+        """
+        Record how much time something takes to complete (system response / file transfer).
 
-# The following functions should be called regularly from serverMain.py
-def logEvent(file: str, event: str)->None:
-    """
-    Logs <event> to <file>
-    """
-    with open(file, 'wt') as f:
-        f.write(_logQueue.get()+"\n")
+        TODO: figure out how to implement this function
 
-def logSysData(file: str, data)->None:
-    """
-    Logs <data> to <file>
-    """
-    with open(file, 'wt') as f:
-        f.write(_logQueue.get() + "\n")
+        Idea:
+            Response and transfer functions should call a coroutine to start and stop the monitor.
+        """
+        pass
+
+    async def monitorNetwork(self, interval: float=0.5)->None:
+        """
+        Monitors system-wide network utilization and adds it to the Systen Log queue.
+        Should be called as part of a task group.
+        """
+        while self._DOLOGGING:
+            monitor_start = psutil.net_io_counters()
+            await asyncio.sleep(interval)
+            monitor_end = psutil.net_io_counters()
+
+            bps_down: float = (monitor_end[1] - monitor_start[1]) / interval
+            bps_up: float = (monitor_end[0] - monitor_start[0]) / interval
+            self.queueLogSysData(f'Upload {bps_up}bps, Download {bps_down}bps')
+
+    async def logger(self, interval: float=0.1)->None:
+        """
+        Pulls queue items and adds them to the relevant log files.
+        Should be called as part of a task group.
+        """
+        while self._DOLOGGING:
+            if not(self._LOGQUEUE.empty()):
+                self._logEvent(self._LOGQUEUE.get())
+            if not(self._SYSDATAQUEUE.empty()):
+                self._logSysData(self._SYSDATAQUEUE.get())
+            await asyncio.sleep(interval)
+
+    def queueLogEvent(self, event: str)->None:
+        """
+        Adds <event> to the Event queue.
+        Should be called from coroutines.
+        """
+        self._LOGQUEUE.put(_createEvent(event))
+
+    def queueLogSysData(self, data)->None:
+        """
+        Adds <data> to the System Data queue.
+        Should be called from coroutines.
+        """
+        self._SYSDATAQUEUE.put(_createEvent(str(data)))
+
+    def _logEvent(self, event: str)->None:
+        """
+        Logs <event> to Event log file.
+        Internal use only.
+        """
+        with open(self._EVENTLOGPATH, 'wt') as f:
+            f.write(self._LOGQUEUE.get() + "\n")
+
+    def _logSysData(self, data)->None:
+        """
+        Logs <data> to System Data log file.
+        Internal use only.
+        """
+        with open(self._SYSLOGPATH, 'wt') as f:
+            f.write(self._SYSDATAQUEUE.get() + "\n")
