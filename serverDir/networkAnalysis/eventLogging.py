@@ -57,17 +57,6 @@ class SysMonitor:
     def getLoggingStatus(self)->bool:
         return self._DOLOGGING
 
-    async def timeMonitor(self):
-        """
-        Record how much time something takes to complete (system response / file transfer).
-
-        TODO: figure out how to implement this function
-
-        Idea:
-            Response and transfer functions should call a coroutine to start and stop the monitor.
-        """
-        pass
-
     async def monitorNetwork(self, interval: float=0.5)->None:
         """
         Monitors system-wide network utilization and adds it to the Systen Log queue.
@@ -93,6 +82,12 @@ class SysMonitor:
             if not(self._SYSDATAQUEUE.empty()):
                 self._logSysData(self._SYSDATAQUEUE.get())
             await asyncio.sleep(interval)
+
+    def logTime(self, task: str, duration: float)->None:
+        """
+        Appends time to complete <task> _SYSDATAQUEUE.
+        """
+        self.queueLogSysData(f'{task} in {duration} seconds')
 
     def queueLogEvent(self, event: str)->None:
         """
