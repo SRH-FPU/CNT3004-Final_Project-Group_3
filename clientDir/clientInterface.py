@@ -1,6 +1,7 @@
 # Designed with https://visualtkinter.com - paste this file into File > Import there to edit it visually
 import asyncio, time
 import tkinter as tk
+from tkinter import filedialog
 from tkinterdnd2 import DND_FILES, TkinterDnD
 import socket
 import struct
@@ -39,9 +40,15 @@ class Login:
             f"+{(root.winfo_screenheight() - 210) // 2}"
         )
 
-        self.field_user_var = tk.StringVar()
         self.field_serverIP_var = tk.StringVar()
+        self.field_user_var = tk.StringVar()
         self.field_psswd_var = tk.StringVar()
+
+        self.field_serverIP = tk.Entry(root, textvariable=self.field_serverIP_var)
+        self.field_serverIP.place(x=100, y=10, width=150, height=28)
+
+        self.label_serverIP = tk.Label(root, text="Server IP")
+        self.label_serverIP.place(x=10, y=10, width=80, height=30)
 
         self.field_user = tk.Entry(root, textvariable=self.field_user_var)
         self.field_user.place(x=100, y=51, width=150, height=28)
@@ -49,17 +56,11 @@ class Login:
         self.label_user = tk.Label(root, text="Username")
         self.label_user.place(x=10, y=50, width=80, height=30)
 
-        self.field_serverIP = tk.Entry(root, textvariable=self.field_serverIP_var)
-        self.field_serverIP.place(x=100, y=10, width=150, height=28)
-
         self.field_psswd = tk.Entry(root, textvariable=self.field_psswd_var)
         self.field_psswd.place(x=100, y=90, width=150, height=28)
 
         self.label_psswd = tk.Label(root, text="Password")
         self.label_psswd.place(x=10, y=88, width=80, height=30)
-
-        self.label_serverIP = tk.Label(root, text="Server IP")
-        self.label_serverIP.place(x=10, y=10, width=80, height=30)
 
         self.labe_error = tk.Label(root, text="", fg="#ff0000")
         self.labe_error.place(x=10, y=130, width=240, height=30)
@@ -146,31 +147,48 @@ class Menu:
         self.button_delete_folder.place(x=200, y=220, width=120, height=50)
 
     def on_button_upload(self):
-        path = self.tk.filedialog.askopenfilename()
+        path = filedialog.askopenfilename()
         if not path:
             return  # they cancelled
-        file_name = Path(path).name()
+        fileName = Path(path).name
 
-        skt.send(f"Upload@{file_name}".encode("utf-8"))
+        skt.send(f"Upload@{fileName}".encode("utf-8"))
         print("File name sent!")
         
-        file_size = os.path.getsize(file_name)
-        skt.send(struct.pack("<Q", file_size))
+        fileSize = os.path.getsize(fileName)
+        skt.send(struct.pack("<Q", fileSize))
         print("File size sent!")
 
-        with open(file_name, "rb") as f:
+        with open(fileName, "rb") as f:
             skt.sendfile(f)
-        print("File sent!")
+        print(f"{fileName} sent!")
 
     def on_button_download(self):
         entry = TextEntry(self.root, "Download what file?")
         self.root.wait_window(entry.root)
 
-        user_input = entry.result
+        fileName = entry.result
 
-        skt.send(f"Download@{user_input}".encode("utf-8"))
+        skt.send(f"Download@{fileName}".encode("utf-8"))
 
-        # Figuring out how to download the file, should be basically the same as the server downloading
+        rawSize = b""
+        while len(rawSize) < 8:
+            chunk = skt.recv(8 - len(rawSize))
+            if not chunk:
+                raise ConnectionError("Connection closed before receiving size")
+            rawSize += chunk
+        fileSize = struct.unpack("<Q", rawSize)[0]
+
+        received = 0
+        with open(fileName, "wb") as f:
+            while received < fileSize:
+                fileDataChunk = skt.recv(min(1024, fileSize - received))
+                if not fileDataChunk:
+                    break
+                f.write(fileDataChunk)
+                received += len(fileDataChunk)
+        print(f"{fileName} downloaded!")
+        
         return
 
     def on_button_delete_file(self):
@@ -212,7 +230,7 @@ class TextEntry:
         self.entry_text = tk.Entry(root, textvariable=self.text_input)
         self.entry_text.place(x=0, y=0, width=240, height=90)
 
-        self.button_confirm = tk.Button(root, text="Button", command=self.on_button_confirm)
+        self.button_confirm = tk.Button(root, text="Confirm", command=self.on_button_confirm)
         self.button_confirm.place(x=0, y=90, width=240, height=30)
 
     def on_button_confirm(self):
