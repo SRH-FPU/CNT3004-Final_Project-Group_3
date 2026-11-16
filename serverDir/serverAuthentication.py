@@ -3,7 +3,7 @@ import secrets, string, time, pickle
 from networkAnalysis.eventLogging import SysMonitor
 # Pickle: Store python objects as a binary file
 
-users: dict[str,tuple[str,bytes]]
+users: dict[str,tuple[str,bytes]] = {} # The interpreter doesn't like when this is left undefined.
 """
 Example: 'DistantFronteir33+':('b09faa93dc',b'A0e1AAd4kL')
 """

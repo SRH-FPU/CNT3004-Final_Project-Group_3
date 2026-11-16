@@ -24,7 +24,7 @@ def _createLogFile(prefix: str = "")->str:
     fileNum: int = 0
     if prefix != "":
         prefix += '_'
-    logPath: Path = Path(f"{prefix}{date.today}_{fileNum}.log")
+    logPath: Path = Path(f"{prefix}{str(date.today())}_{fileNum}.log")
     while logPath.exists():
         fileNum += 1
     open(logPath.name, "wt").close()

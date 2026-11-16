@@ -1,7 +1,7 @@
-import asyncio
-import socket
-import time
-import serverAuthentication
+import asyncio, socket, os, filecmp, struct
+from pathlib import Path
+import serverAuthentication as serAuth
+from networkAnalysis.eventLogging import SysMonitor
 
 """
 Current idea: use asyncio to create a function that monitors for incoming connections. Upon recieving a request from 
@@ -21,7 +21,7 @@ ext_to_prefix = {".mp4" : "VS", ".txt": "TS", ".wav" : "AS", ".webp": "IS", ".pn
 allowedAddresses: tuple = ('0.0.0.0','255.255.255.255') # placeholder addresses and ports
 allowedPorts: tuple = (0,255)
 
-async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket):
+async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket, MONITOR: SysMonitor):
     """
     INITIALIZING USER
     """
@@ -59,15 +59,15 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                     f.write(userDataChunk)
                     received += len(userDataChunk)
             
-            sign_in = serAuth.deserializeUsr(userData)
+            sign_in = serAuth.deserializeUsr(userData, MONITOR)
 
-            if serAuth.verifyPassword(sign_in[0], sign_in[1]):
+            if serAuth.verifyPassword(sign_in[0], sign_in[1], MONITOR):
                 authenticated = True
                 await loop.sock_sendall(c_socket, "True".encode(FORMAT))
                 print(f"[AUTH] {sign_in[0]} authenticated")
             else:
                 await loop.sock_sendall(c_socket, "False".encode(FORMAT))
-                await time.sleep(10)
+                await asyncio.sleep(10)
 
         """
         USER ACCESSING THE FILE SYSTEM
@@ -127,7 +127,7 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                     if file_path is not file and filecmp.cmp(file_path, file, shallow=False):
                         await loop.sock_sendall(c_socket, "[ERROR] File already exists in directory. Do you want to overwrite it?".encode(FORMAT))
                         response = await loop.sock_recv(c_socket, SIZE) # response to the above prompt
-                        if response is True:
+                        if response:
                             file.unlink()
                         else:
                             file_path.unlink()
@@ -161,7 +161,7 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                     file.unlink()
                     print(f"[THREAD-{conn_num}] Deleted file.")
                 else:
-                    loop.sock_sendall(c_socket, "[ERROR] File does not exist.".encode(FORMAT))
+                    await loop.sock_sendall(c_socket, "[ERROR] File does not exist.".encode(FORMAT))
 
             # Task: Listing everything in the directory
             elif cmd.lower() == "dir":
@@ -186,11 +186,11 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                     print(f"[THREAD-{conn_num}] CREATE {request[2]}")
                     if stor.exists():
                         print("[ERROR] Subfolder already exists.")
-                        loop.sock_sendall(c_socket, "[ERROR] Subfolder already exists.".encode(FORMAT))
+                        await loop.sock_sendall(c_socket, "[ERROR] Subfolder already exists.".encode(FORMAT))
                     else:
                         check_folder.mkdir()
                         print(f"[THREAD-{conn_num}] Folder created")
-                        loop.sock_sendall(c_socket, "[OK] Subfolder " + request[2] + " created.".encode(FORMAT))
+                        await loop.sock_sendall(c_socket, "[OK] Subfolder " + request[2] + " created.".encode(FORMAT))
                 elif request[1].lower() == "delete":
                     print(f"[THREAD-{conn_num}] DELETE {request[2]}")
                     if stor.exists():
@@ -199,11 +199,11 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                         print(f"[THREAD-{conn_num}] Subfolder deleted.")
                     else:
                         print(f"[ERROR] Subfolder does not exist.")
-                        loop.sock_sendall(c_socket, "[ERROR] Subfolder does not exist.".encode(FORMAT))
+                        await loop.sock_sendall(c_socket, "[ERROR] Subfolder does not exist.".encode(FORMAT))
 
                     
             elif cmd.lower() == "disconnect":
-                loop.sock_sendall(c_socket, "[OK] Disconnected from server.".encode(FORMAT))
+                await loop.sock_sendall(c_socket, "[OK] Disconnected from server.".encode(FORMAT))
                 break
             
     except Exception as e:
@@ -212,8 +212,8 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
         print(f"[DISCONNECT] Closing connection to {addr}")
         c_socket.close()
 
-async def run_server():
-    serAuth.addUser("edd", "21")
+async def run_server(MONITOR: SysMonitor):
+    serAuth.addUser("edd", "21", MONITOR)
     # serAuth.addUser("sean", "11")
     s_socket = socket.socket(socket.AF_INET,socket.SOCK_STREAM)
     
@@ -238,7 +238,7 @@ async def run_server():
         while True:
             c_socket, c_addr = await loop.sock_accept(s_socket)
 
-            asyncio.create_task(handle_client(loop, c_socket))
+            asyncio.create_task(handle_client(loop, c_socket, MONITOR))
     
     except KeyboardInterrupt:
         print(f"Shutting down server...")
