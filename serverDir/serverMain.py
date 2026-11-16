@@ -1,9 +1,9 @@
 import asyncio
 import time
-import serverConcurrentConnectionManager
+import serverConcurrentConnectionManager as sccm
 
 async def main():
-    pass
+    await sccm.run_server()
 
 if __name__ == '__main__':
     asyncio.run(main())
