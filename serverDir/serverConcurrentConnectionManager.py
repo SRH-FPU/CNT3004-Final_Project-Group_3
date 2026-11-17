@@ -75,28 +75,31 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
         while True:
             # Asynchronously receive data from the socket
             data = await loop.sock_recv(c_socket, SIZE)
-            data = data.decode(FORMAT, errors="replace")
-            request = request.split("@", 1)
+            request = data.decode(FORMAT, errors="replace")
+            request = request.split("@")
+            print(request)
             
-            cmd = request[0]
-            stor = Path(Path(__file__).resolve().parent / "serDir")
+            cmd : str = request[0]
+            stor = Path(__file__).resolve().parent / "serDir"
 
             # Task: Let client upload files to directory
             if cmd.lower() == "upload":
                 print(f"[THREAD-{conn_num}] UPLOAD {request[1]}")
+                print()
                 prefix = str()
                 num = str()
                 ext = str()
 
                 _, raw_ext = os.path.splitext(request[1])
+                print(raw_ext)
                 raw_ext = raw_ext.lower()
                 if raw_ext in ext_to_prefix:
-                    prefix = ext_to_prefix[raw_ext]
-                    ext = raw_ext
+                    prefix = ext_to_prefix[raw_ext.lower()]
+                    ext = raw_ext.lower()
                 
                 shared_types = sorted(stor.glob(f"*{ext}"))
                 if shared_types:
-                    last_used_num = int(shared_types[-1].name[0:5])
+                    last_used_num = int(shared_types[-1].name[2:7])
                     num = str(last_used_num+1).zfill(5)
                 else:
                     num = "00001"
@@ -121,16 +124,18 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                         if not userDataChunk: # End of data stream
                             break
                         f.write(userDataChunk)
+                        # print("hi")
                         received += len(userDataChunk)
-
-                for file in stor.glob(f"*.{ext}"):
-                    if file_path is not file and filecmp.cmp(file_path, file, shallow=False):
+                print("done")
+                for file in stor.glob(f"*{ext}"):
+                    if file_path != file and filecmp.cmp(file_path, file, shallow=False):
                         await loop.sock_sendall(c_socket, "[ERROR] File already exists in directory. Do you want to overwrite it?".encode(FORMAT))
-                        response = await loop.sock_recv(c_socket, SIZE) # response to the above prompt
-                        if response:
+                        response = await loop.sock_recv(c_socket, SIZE).decode(FORMAT) # response to the above prompt
+                        if response == "true":
                             file.unlink()
                         else:
                             file_path.unlink()
+                await loop.sock_sendall(c_socket, "File uploaded to server".encode(FORMAT))
                 
                 print(f"[THREAD-{conn_num}] Upload Complete.")
             
@@ -165,8 +170,8 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
 
             # Task: Listing everything in the directory
             elif cmd.lower() == "dir":
-                await loop.sock_sendall(c_socket, "[OK] Server Directory: ".encode(FORMAT))
-                await loop.sock_sendall(c_socket, "Filename            Size            Type".encode(FORMAT))
+                print(f"[THREAD-{conn_num}] SERVER DIRECTORY")
+                msg = "[OK] Server Directory: \nFilename            Size            Type\n"
                 for file in stor.iterdir():
                     type = str()
                     if file.suffix == ".mp4":
@@ -175,27 +180,28 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                         type = "Audio"
                     else:
                         type = "Text"
+                    msg += f"{file.name}            {file.stat().st_size}            {type}\n"
                     
-                    await loop.sock_sendall(c_socket, f"{file.name}            {file.stat().st_size}            {type}".encode(FORMAT))
-                    
+                await loop.sock_sendall(c_socket, msg.encode(FORMAT))
 
             # Task: Creating and Deleting Subfolders 
             elif cmd.lower() == "subfolder":
                 check_folder = stor / request[2]
                 if request[1].lower() == "create":
                     print(f"[THREAD-{conn_num}] CREATE {request[2]}")
-                    if stor.exists():
+                    if check_folder.exists():
                         print("[ERROR] Subfolder already exists.")
                         await loop.sock_sendall(c_socket, "[ERROR] Subfolder already exists.".encode(FORMAT))
                     else:
                         check_folder.mkdir()
-                        print(f"[THREAD-{conn_num}] Folder created")
-                        await loop.sock_sendall(c_socket, "[OK] Subfolder " + request[2] + " created.".encode(FORMAT))
+                        print(f"[THREAD-{conn_num}] Subfolder created")
+                        await loop.sock_sendall(c_socket, "[OK] Subfolder created.".encode(FORMAT))
                 elif request[1].lower() == "delete":
                     print(f"[THREAD-{conn_num}] DELETE {request[2]}")
-                    if stor.exists():
+                    if check_folder.exists():
                         # Delete folder
-                        stor.rmdir()
+                        check_folder.rmdir()
+                        await loop.sock_sendall(c_socket, "[OK] Subfolder deleted.".encode(FORMAT))
                         print(f"[THREAD-{conn_num}] Subfolder deleted.")
                     else:
                         print(f"[ERROR] Subfolder does not exist.")
@@ -205,6 +211,12 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
             elif cmd.lower() == "disconnect":
                 await loop.sock_sendall(c_socket, "[OK] Disconnected from server.".encode(FORMAT))
                 break
+            
+    except Exception as e:
+        print(f"[ERROR] client exception: {e}")
+    finally:
+        print(f"[DISCONNECT] Closing connection to {addr}")
+        c_socket.close()
             
     except Exception as e:
         print(f"[ERROR] client exception: {e}")
