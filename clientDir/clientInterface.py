@@ -83,11 +83,11 @@ class Login:
         while True:
 
             # Send the name, then the size, and finally the file
-            skt.send(userData.encode("utf-8"))
+            skt.sendall(userData.encode("utf-8"))
             print("File name sent!")
             
             file_size = os.path.getsize(userData)
-            skt.send(struct.pack("<Q", file_size))
+            skt.sendall(struct.pack("<Q", file_size))
             print("File size sent!")
 
             with open(userData, "rb") as userDataFile:
@@ -99,7 +99,6 @@ class Login:
 
             if accepted == "True":
                 print("Login successful!")
-                # modify the button so it can't be clicked? then open a new UI for the new menu
                 self.logged_in()
                 break
             else:
@@ -152,42 +151,67 @@ class Menu:
             return  # they cancelled
         fileName = Path(path).name
 
-        skt.send(f"Upload@{fileName}".encode("utf-8"))
+        skt.sendall(f"upload@{fileName}\n".encode("utf-8"))
         print("File name sent!")
         
         fileSize = os.path.getsize(fileName)
-        skt.send(struct.pack("<Q", fileSize))
+        skt.sendall(struct.pack("<Q", fileSize))
         print("File size sent!")
 
         with open(fileName, "rb") as f:
             skt.sendfile(f)
-        print(f"{fileName} sent!")
+
+        msg = skt.recv(1024).decode("utf-8")
+
+        if msg == "override":
+            entry = TextEntry(self.root, "(Y/N) Override file?")
+            self.root.wait_window(entry.root)
+            override = entry.result
+            if override == "Y":
+                skt.sendall("Y".encode("utf-8"))
+                print(f"{fileName} sent!")
+            else:
+                print("File not overriden")
+        else: 
+            print(f"{fileName} sent!")
+
+        return
 
     def on_button_download(self):
+        # make sure damn near everything from here works
         entry = TextEntry(self.root, "Download what file?")
         self.root.wait_window(entry.root)
 
         fileName = entry.result
 
-        skt.send(f"Download@{fileName}".encode("utf-8"))
+        skt.sendall(f"download@{fileName}\n".encode("utf-8"))
 
-        rawSize = b""
-        while len(rawSize) < 8:
-            chunk = skt.recv(8 - len(rawSize))
-            if not chunk:
-                raise ConnectionError("Connection closed before receiving size")
-            rawSize += chunk
-        fileSize = struct.unpack("<Q", rawSize)[0]
+        exists = skt.recv(4).decode("utf-8")
 
-        received = 0
-        with open(fileName, "wb") as f:
-            while received < fileSize:
-                fileDataChunk = skt.recv(min(1024, fileSize - received))
-                if not fileDataChunk:
-                    break
-                f.write(fileDataChunk)
-                received += len(fileDataChunk)
-        print(f"{fileName} downloaded!")
+        if exists == "True":
+            rawSize = b""
+            while len(rawSize) < 8:
+                chunk = skt.recv(8 - len(rawSize))
+                if not chunk:
+                    raise ConnectionError("Connection closed before receiving size")
+                print("sizing")
+                rawSize += chunk
+                print(rawSize)
+            fileSize = struct.unpack("<Q", rawSize)[0]
+
+            received = 0
+            with open(fileName, "wb") as f:
+                while received < fileSize:
+                    fileDataChunk = skt.recv(min(1024, fileSize - received))
+                    if not fileDataChunk:
+                        break
+                    print
+                    f.write(fileDataChunk)
+                    received += len(fileDataChunk)
+            print(f"{fileName} downloaded!")
+
+        else:
+            print(f"{fileName} does not exist within the server")
         
         return
 
@@ -197,10 +221,17 @@ class Menu:
 
         user_input = entry.result
 
-        skt.send(f"Delete@{user_input}".encode("utf-8"))
+        skt.sendall(f"delete@{user_input}\n".encode("utf-8"))
+
+        print(skt.recv(1024).decode("utf-8))"))
 
     def on_button_view_dir(self):
-        skt.send("ViewDir".encode("utf-8"))
+        skt.sendall("dir\n".encode("utf-8"))
+
+        msg = skt.recv(1024).decode("utf-8")
+        print(msg)
+        print("Directory Received")
+
 
     def on_button_create_folder(self):
         entry = TextEntry(self.root, "What is the folder name?")
@@ -208,7 +239,10 @@ class Menu:
 
         user_input = entry.result
 
-        skt.send(f"Subdir@Create{user_input}".encode("utf-8"))
+        skt.sendall(f"subfolder@create@{user_input}\n".encode("utf-8"))
+
+        msg = skt.recv(1024).decode("utf-8")
+        print(msg)
 
     def on_button_delete_folder(self):
         entry = TextEntry(self.root, "Delete what folder?")
@@ -216,7 +250,10 @@ class Menu:
 
         user_input = entry.result
 
-        skt.send(f"Subdir@Delete{user_input}".encode("utf-8"))
+        skt.sendall(f"subfolder@delete@{user_input}\n".encode("utf-8"))
+
+        msg = skt.recv(1024).decode("utf-8")
+        print(msg)
 
 class TextEntry:
     def __init__(self, master, title = "Text Entry"):
