@@ -166,7 +166,7 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                     file.unlink()
                     print(f"[THREAD-{conn_num}] Deleted file.")
                 else:
-                    loop.sock_sendall(c_socket, "[ERROR] File does not exist.".encode(FORMAT))
+                    await loop.sock_sendall(c_socket, "[ERROR] File does not exist.".encode(FORMAT))
 
             # Task: Listing everything in the directory
             elif cmd.lower() == "dir":
@@ -209,7 +209,7 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
 
                     
             elif cmd.lower() == "disconnect":
-                loop.sock_sendall(c_socket, "[OK] Disconnected from server.".encode(FORMAT))
+                await loop.sock_sendall(c_socket, "[OK] Disconnected from server.".encode(FORMAT))
                 break
             
     except Exception as e:
