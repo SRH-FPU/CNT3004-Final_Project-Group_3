@@ -1,4 +1,4 @@
-import asyncio, socket, os, filecmp, struct
+import asyncio, socket, os, time, filecmp, struct
 from pathlib import Path
 import serverAuthentication as serAuth
 from networkAnalysis.eventLogging import SysMonitor
@@ -28,8 +28,8 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
     global connections
     addr = c_socket.getpeername()
     conn_num =+ 1
-    print(f"[CONNECT] {addr}")
-    print(f"[THREAD-{conn_num}] Started for Client {conn_num}")
+    MONITOR.queueLogEvent(f"[CONNECT] {addr}")
+    MONITOR.queueLogEvent(f"[THREAD-{conn_num}] Started for Client {conn_num}")
 
     try:
         """
@@ -41,7 +41,7 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
             userData = userData.decode(FORMAT)
 
             # Getting the size of the file
-            rawSize = b"" 
+            rawSize = b""
             while len(rawSize) < 8:
                 chunk = await loop.sock_recv(c_socket, 8 - len(rawSize))
                 if not chunk:
@@ -58,13 +58,13 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                         break
                     f.write(userDataChunk)
                     received += len(userDataChunk)
-            
+
             sign_in = serAuth.deserializeUsr(userData, MONITOR)
 
             if serAuth.verifyPassword(sign_in[0], sign_in[1], MONITOR):
                 authenticated = True
                 await loop.sock_sendall(c_socket, "True".encode(FORMAT))
-                print(f"[AUTH] {sign_in[0]} authenticated")
+                MONITOR.queueLogEvent(f"[AUTH] {sign_in[0]} authenticated")
             else:
                 await loop.sock_sendall(c_socket, "False".encode(FORMAT))
                 await asyncio.sleep(10)
@@ -77,26 +77,26 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
             data = await loop.sock_recv(c_socket, SIZE)
             request = data.decode(FORMAT, errors="replace")
             request = request.split("@")
-            print(request)
-            
+            MONITOR.queueLogEvent(request)
+
             cmd : str = request[0]
             stor = Path(__file__).resolve().parent / "serDir"
 
             # Task: Let client upload files to directory
             if cmd.lower() == "upload":
-                print(f"[THREAD-{conn_num}] UPLOAD {request[1]}")
-                print()
+                MONITOR.queueLogEvent(f"[THREAD-{conn_num}] UPLOAD {request[1]}")
+                MONITOR.queueLogEvent()
                 prefix = str()
                 num = str()
                 ext = str()
 
                 _, raw_ext = os.path.splitext(request[1])
-                print(raw_ext)
+                MONITOR.queueLogEvent(raw_ext)
                 raw_ext = raw_ext.lower()
                 if raw_ext in ext_to_prefix:
                     prefix = ext_to_prefix[raw_ext.lower()]
                     ext = raw_ext.lower()
-                
+
                 shared_types = sorted(stor.glob(f"*{ext}"))
                 if shared_types:
                     last_used_num = int(shared_types[-1].name[2:7])
@@ -108,7 +108,7 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                 file_path = stor / file_name
 
                 # Getting the size of the file
-                rawSize = b"" 
+                rawSize = b""
                 while len(rawSize) < 8:
                     chunk = await loop.sock_recv(c_socket, 8 - len(rawSize))
                     if not chunk:
@@ -117,16 +117,16 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                 fileSize = struct.unpack("<Q", rawSize)[0]
 
                 received = 0
-                print(f"[THREAD-{conn_num}] Receiving File...")
+                MONITOR.queueLogEvent(f"[THREAD-{conn_num}] Receiving File...")
                 with open(file_path, "wb") as f:
                     while received < fileSize:
                         userDataChunk = await loop.sock_recv(c_socket, min(SIZE, fileSize - received))
                         if not userDataChunk: # End of data stream
                             break
                         f.write(userDataChunk)
-                        # print("hi")
+                        # MONITOR.queueLogEvent("hi")
                         received += len(userDataChunk)
-                print("done")
+                MONITOR.queueLogEvent("done")
                 for file in stor.glob(f"*{ext}"):
                     if file_path != file and filecmp.cmp(file_path, file, shallow=False):
                         await loop.sock_sendall(c_socket, "[ERROR] File already exists in directory. Do you want to overwrite it?".encode(FORMAT))
@@ -136,41 +136,43 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                         else:
                             file_path.unlink()
                 await loop.sock_sendall(c_socket, "File uploaded to server".encode(FORMAT))
-                
-                print(f"[THREAD-{conn_num}] Upload Complete.")
-            
+
+                MONITOR.queueLogEvent(f"[THREAD-{conn_num}] Upload Complete.")
+
             # Task: Let client download files from directory
             elif cmd.lower() == "download":
-                print(f"[THREAD-{conn_num}] DOWNLOAD {request[1]}")
+                MONITOR.queueLogEvent(f"[THREAD-{conn_num}] DOWNLOAD {request[1]}")
 
                 file_path : Path = stor / request[1]
                 file_size = os.path.getsize(file_path)
                 await loop.sock_sendall(c_socket, struct.pack("<Q", file_size))
-                print("File size sent!")
+                MONITOR.queueLogEvent("File size sent!")
 
-                
-                print(f"[THREAD-{conn_num}] Sending File...")
+
+                MONITOR.queueLogEvent(f"[THREAD-{conn_num}] Sending File...")
+                transferTimeStart = time.time()
                 if file_path.exists() and file_path.is_file():
                     with open(file_path, "rb") as f:
                         sent = await loop.sendfile(c_socket, f)
+                    MONITOR.logTime('Transfered File', time.time() - transferTimeStart)
                 else:
                     await loop.sock_sendall(c_socket, "[ERROR] File does not exist".encode(FORMAT))
                     continue
-                print(f"[THREAD-{conn_num}] Download Complete.")
+                MONITOR.queueLogEvent(f"[THREAD-{conn_num}] Download Complete.")
 
             # Task: Deleting file from directory if it exists
             elif cmd.lower() == "delete":
-                print(f"[THREAD-{conn_num}] DELETE {request[1]}")
+                MONITOR.queueLogEvent(f"[THREAD-{conn_num}] DELETE {request[1]}")
                 file = Path(stor / request[1])
                 if (file.exists() and file.is_file()):
                     file.unlink()
-                    print(f"[THREAD-{conn_num}] Deleted file.")
+                    MONITOR.queueLogEvent(f"[THREAD-{conn_num}] Deleted file.")
                 else:
                     await loop.sock_sendall(c_socket, "[ERROR] File does not exist.".encode(FORMAT))
 
             # Task: Listing everything in the directory
             elif cmd.lower() == "dir":
-                print(f"[THREAD-{conn_num}] SERVER DIRECTORY")
+                MONITOR.queueLogEvent(f"[THREAD-{conn_num}] SERVER DIRECTORY")
                 msg = "[OK] Server Directory: \nFilename            Size            Type\n"
                 for file in stor.iterdir():
                     type = str()
@@ -181,79 +183,73 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                     else:
                         type = "Text"
                     msg += f"{file.name}            {file.stat().st_size}            {type}\n"
-                    
+
                 await loop.sock_sendall(c_socket, msg.encode(FORMAT))
 
-            # Task: Creating and Deleting Subfolders 
+            # Task: Creating and Deleting Subfolders
             elif cmd.lower() == "subfolder":
                 check_folder = stor / request[2]
                 if request[1].lower() == "create":
-                    print(f"[THREAD-{conn_num}] CREATE {request[2]}")
+                    MONITOR.queueLogEvent(f"[THREAD-{conn_num}] CREATE {request[2]}")
                     if check_folder.exists():
-                        print("[ERROR] Subfolder already exists.")
+                        MONITOR.queueLogEvent("[ERROR] Subfolder already exists.")
                         await loop.sock_sendall(c_socket, "[ERROR] Subfolder already exists.".encode(FORMAT))
                     else:
                         check_folder.mkdir()
-                        print(f"[THREAD-{conn_num}] Subfolder created")
+                        MONITOR.queueLogEvent(f"[THREAD-{conn_num}] Subfolder created")
                         await loop.sock_sendall(c_socket, "[OK] Subfolder created.".encode(FORMAT))
                 elif request[1].lower() == "delete":
-                    print(f"[THREAD-{conn_num}] DELETE {request[2]}")
+                    MONITOR.queueLogEvent(f"[THREAD-{conn_num}] DELETE {request[2]}")
                     if check_folder.exists():
                         # Delete folder
                         check_folder.rmdir()
                         await loop.sock_sendall(c_socket, "[OK] Subfolder deleted.".encode(FORMAT))
-                        print(f"[THREAD-{conn_num}] Subfolder deleted.")
+                        MONITOR.queueLogEvent(f"[THREAD-{conn_num}] Subfolder deleted.")
                     else:
-                        print(f"[ERROR] Subfolder does not exist.")
+                        MONITOR.queueLogEvent(f"[ERROR] Subfolder does not exist.")
                         await loop.sock_sendall(c_socket, "[ERROR] Subfolder does not exist.".encode(FORMAT))
 
-                    
+
             elif cmd.lower() == "disconnect":
                 await loop.sock_sendall(c_socket, "[OK] Disconnected from server.".encode(FORMAT))
                 break
-            
+
     except Exception as e:
-        print(f"[ERROR] client exception: {e}")
+        MONITOR.queueLogEvent(f"[ERROR] client exception: {e}")
     finally:
-        print(f"[DISCONNECT] Closing connection to {addr}")
-        c_socket.close()
-            
-    except Exception as e:
-        print(f"[ERROR] client exception: {e}")
-    finally:
-        print(f"[DISCONNECT] Closing connection to {addr}")
+        MONITOR.queueLogEvent(f"[DISCONNECT] Closing connection to {addr}")
         c_socket.close()
 
 async def run_server(MONITOR: SysMonitor):
     serAuth.addUser("edd", "21", MONITOR)
     # serAuth.addUser("sean", "11")
     s_socket = socket.socket(socket.AF_INET,socket.SOCK_STREAM)
-    
-    print("[SERVER] Starting...")
-    print(f"[SERVER] IP: {IP}")
-    print(f"[SERVER] Port: {PORT}")
+
+    MONITOR.queueLogEvent("[SERVER] Starting...")
+    MONITOR.queueLogEvent(f"[SERVER] IP: {IP}")
+    MONITOR.queueLogEvent(f"[SERVER] Port: {PORT}")
 
     stor = Path(Path(__file__).resolve().parent / "serDir")
     if not stor.exists():
         stor.mkdir()
 
-    print(f"[SERVER] Storage Initialized")
+    MONITOR.queueLogEvent(f"[SERVER] Storage Initialized")
     s_socket.bind(ADDR)
 
     s_socket.listen()
     s_socket.setblocking(False)
 
     loop = asyncio.get_running_loop()
-    print("[SERVER] Listening for connections...")
+    MONITOR.queueLogEvent("[SERVER] Listening for connections...")
 
     try:
         while True:
             c_socket, c_addr = await loop.sock_accept(s_socket)
 
             asyncio.create_task(handle_client(loop, c_socket, MONITOR))
-    
+
     except KeyboardInterrupt:
-        print(f"Shutting down server...")
+        MONITOR.queueLogEvent(f"Shutting down server...")
     
     finally:
         s_socket.close()

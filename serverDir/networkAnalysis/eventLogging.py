@@ -1,19 +1,6 @@
-import asyncio, socket, queue, time, psutil
+import asyncio, psutil
 from pathlib import Path
 from datetime import date, datetime
-
-"""
-To Collect:
-    Upload & Download Speed
-    File Transfer Time
-    System Response Time
-
-Log collected data to a file created on server startup.
-    Maybe include time stamps.
-    
-To Implement: 
-    timeMonitor()
-"""
 
 def _createLogFile(prefix: str = "")->str:
     """
@@ -28,7 +15,7 @@ def _createLogFile(prefix: str = "")->str:
     while logPath.exists():
         fileNum += 1
         logPath = Path(f"{prefix}{str(date.today())}_{fileNum}.log")
-    open(logPath.name, "wt").close()
+    logPath.touch() #open(logPath.name, "wt").close()
     return logPath.name
 
 
@@ -48,8 +35,8 @@ class SysMonitor:
     def __init__(self):
         self._SYSLOGPATH: str = _createLogFile("sysData")
         self._EVENTLOGPATH: str = _createLogFile("eventLog")
-        self._LOGQUEUE: queue.Queue = queue.Queue() # Queue to allow logging events from async functions
-        self._SYSDATAQUEUE: queue.Queue = queue.Queue() # Queue to allow logging data from multiple connections
+        self._LOGQUEUE: asyncio.Queue = asyncio.Queue() # Queue to allow logging events from async functions
+        self._SYSDATAQUEUE: asyncio.Queue = asyncio.Queue() # Queue to allow logging data from multiple connections
         self._DOLOGGING: bool = False
 
     def toggleLogging(self)->None:
@@ -70,7 +57,7 @@ class SysMonitor:
 
             bps_down: float = (monitor_end[1] - monitor_start[1]) / interval
             bps_up: float = (monitor_end[0] - monitor_start[0]) / interval
-            self.queueLogSysData(f'Upload {bps_up}bps, Download {bps_down}bps')
+            self.queueLogSysData(f'Upload {bps_up} bps, Download {bps_down} bps')
 
     async def logger(self, interval: float=0.1)->None:
         """
@@ -79,9 +66,9 @@ class SysMonitor:
         """
         while self._DOLOGGING:
             if not(self._LOGQUEUE.empty()):
-                self._logEvent(self._LOGQUEUE.get())
+                self._logEvent()
             if not(self._SYSDATAQUEUE.empty()):
-                self._logSysData(self._SYSDATAQUEUE.get())
+                self._logSysData()
             await asyncio.sleep(interval)
 
     def logTime(self, task: str, duration: float)->None:
@@ -95,27 +82,29 @@ class SysMonitor:
         Adds <event> to the Event queue.
         Should be called from coroutines.
         """
-        self._LOGQUEUE.put(_createEvent(event))
+        self._LOGQUEUE.put_nowait(_createEvent(event))
 
     def queueLogSysData(self, data)->None:
         """
         Adds <data> to the System Data queue.
         Should be called from coroutines.
         """
-        self._SYSDATAQUEUE.put(_createEvent(str(data)))
+        self._SYSDATAQUEUE.put_nowait(_createEvent(str(data)))
 
-    def _logEvent(self, event: str)->None:
+    def _logEvent(self)->None:
         """
         Logs <event> to Event log file.
         Internal use only.
         """
-        with open(self._EVENTLOGPATH, 'wt') as f:
-            f.write(self._LOGQUEUE.get() + "\n")
+        #print(event)
+        with open(self._EVENTLOGPATH, 'at') as f:
+            f.write(str(self._LOGQUEUE.get_nowait()) + "\n")
 
-    def _logSysData(self, data)->None:
+    def _logSysData(self)->None:
         """
         Logs <data> to System Data log file.
         Internal use only.
         """
-        with open(self._SYSLOGPATH, 'wt') as f:
-            f.write(self._SYSDATAQUEUE.get() + "\n")
+        #print(data)
+        with open(self._SYSLOGPATH, 'at') as f:
+            f.write(str(self._SYSDATAQUEUE.get_nowait()) + "\n")
