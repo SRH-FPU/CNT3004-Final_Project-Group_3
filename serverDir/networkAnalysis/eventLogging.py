@@ -24,10 +24,10 @@ def _createLogFile(prefix: str = "")->str:
     fileNum: int = 0
     if prefix != "":
         prefix += '_'
-    logPath: Path = Path(f"{prefix}{str(date.today())}_{fileNum}.log")
+    logPath: Path = Path(f"./logs/{prefix}{str(date.today())}_{fileNum}.log")
     while logPath.exists():
         fileNum += 1
-        logPath = Path(f"{prefix}{str(date.today())}_{fileNum}.log")
+        logPath = Path(f"./logs/{prefix}{str(date.today())}_{fileNum}.log")
     open(logPath.name, "wt").close()
     return logPath.name
 
@@ -46,13 +46,11 @@ class SysMonitor:
     """
 
     def __init__(self):
-        print("monitor init start")
         self._SYSLOGPATH: str = _createLogFile("sysData")
         self._EVENTLOGPATH: str = _createLogFile("eventLog")
         self._LOGQUEUE: queue.Queue = queue.Queue() # Queue to allow logging events from async functions
         self._SYSDATAQUEUE: queue.Queue = queue.Queue() # Queue to allow logging data from multiple connections
         self._DOLOGGING: bool = False
-        print("monitor init done")
 
     def toggleLogging(self)->None:
         self._DOLOGGING = not self._DOLOGGING
