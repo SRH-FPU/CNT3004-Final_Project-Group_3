@@ -8,9 +8,9 @@ async def main():
         MONITOR.toggleLogging()
 
     async with asyncio.TaskGroup() as tg:
-        server = tg.create_task(SCCM.run_server(MONITOR))
-        netMonitor = tg.create_task(MONITOR.monitorNetwork())
-        loging = tg.create_task(MONITOR.logger())
+         tg.create_task(MONITOR.monitorNetwork()) # netMonitor
+         tg.create_task(MONITOR.logger()) # logingTask
+         tg.create_task(SCCM.run_server(MONITOR)) #server
 
 if __name__ == '__main__':
     asyncio.run(main())
