@@ -106,7 +106,6 @@ async def handle_client(loop: asyncio.AbstractEventLoop, c_socket: socket.socket
                 file_name_arg = request[1].strip()
                 print(f"[THREAD-{conn_num}] UPLOAD {file_name_arg}")
                 MONITOR.queueLogEvent(f"[THREAD-{conn_num}] UPLOAD {file_name_arg}")
-                MONITOR.queueLogEvent()
                 prefix = str()
                 num = str()
                 ext = str()
