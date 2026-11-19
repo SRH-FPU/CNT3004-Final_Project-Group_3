@@ -10,7 +10,7 @@ from pathlib import Path
 import clientAuthentication as ca
 from async_tkinter_loop import async_handler, async_mainloop
 
-# Displays Client operations
+# Creates main Client window
 class Client:
     def __init__(self, root):
         global skt 
@@ -24,6 +24,7 @@ class Client:
             f"+{(root.winfo_screenheight() - 210) // 2}"
         )
 
+    # Opens log-in window
     async def open_login(self):
         return Login(self.root)
 
@@ -71,7 +72,6 @@ class Login:
     def on_button_login(self):
         '''
         Process: take the inputted user data, sends the file name, the file size, and the serialized data, and then send it through the socket to the server. Server returns authentification
-
         '''
         print("Logging in...")
         host = self.field_serverIP_var.get()
@@ -105,16 +105,19 @@ class Login:
                 self.update_error("Authentification failed, try again")
                 return
 
+    # Disable the log-in button once logged in
     def logged_in(self):
         self.button_login.destroy()
         self.label_logged_in = tk.Label(self.root, text="Logged In", bg="#808080")
         self.label_logged_in.place(x=10, y=170, width=240, height=30)
         return Menu(self.root)
 
+    # If unable to log in, display an error
     def update_error(self, error):
         self.labe_error = tk.Label(self.root, text=error, fg="#ff0000")
         self.labe_error.place(x=10, y=130, width=240, height=30)
 
+# Menu window, provides the Client with options to interact with the Server
 class Menu:
     def __init__(self, master):
         root = tk.Toplevel(master)
@@ -145,6 +148,7 @@ class Menu:
         self.button_delete_folder = tk.Button(root, text="Delete Subfolder", command=self.on_button_delete_folder)
         self.button_delete_folder.place(x=200, y=220, width=120, height=50)
 
+    # Send upload command with the file name, then the file size and finally the file itself
     def on_button_upload(self):
         path = filedialog.askopenfilename()
         if not path:
@@ -161,9 +165,11 @@ class Menu:
         with open(fileName, "rb") as f:
             skt.sendfile(f)
 
+        # After sending file, wait to see if prompted to override
         msg = skt.recv(1024).decode("utf-8")
 
         if msg == "override":
+            # Ask user if they want to override
             entry = TextEntry(self.root, "(Y/N) Override file?")
             self.root.wait_window(entry.root)
             override = entry.result
@@ -177,8 +183,8 @@ class Menu:
 
         return
 
+    # Send download command with requested file, then receive the file size and the file itself
     def on_button_download(self):
-        # make sure damn near everything from here works
         entry = TextEntry(self.root, "Download what file?")
         self.root.wait_window(entry.root)
 
@@ -186,6 +192,7 @@ class Menu:
 
         skt.sendall(f"download@{fileName}\n".encode("utf-8"))
 
+        # Check if the file exists, if yes then download, if no then error
         exists = skt.recv(4).decode("utf-8")
 
         if exists == "True":
@@ -215,6 +222,7 @@ class Menu:
         
         return
 
+    # Deletes the requested file from server directory
     def on_button_delete_file(self):
         entry = TextEntry(self.root, "Delete what file?")
         self.root.wait_window(entry.root)
@@ -225,6 +233,7 @@ class Menu:
 
         print(skt.recv(1024).decode("utf-8))"))
 
+    # Prints the directory to the terminal
     def on_button_view_dir(self):
         skt.sendall("dir\n".encode("utf-8"))
 
@@ -232,7 +241,7 @@ class Menu:
         print(msg)
         print("Directory Received")
 
-
+    # Creates a folder with the requested name in the server directory
     def on_button_create_folder(self):
         entry = TextEntry(self.root, "What is the folder name?")
         self.root.wait_window(entry.root)
@@ -244,6 +253,7 @@ class Menu:
         msg = skt.recv(1024).decode("utf-8")
         print(msg)
 
+    # Deletes a folder with the requested name in the server directory
     def on_button_delete_folder(self):
         entry = TextEntry(self.root, "Delete what folder?")
         self.root.wait_window(entry.root)
@@ -255,6 +265,7 @@ class Menu:
         msg = skt.recv(1024).decode("utf-8")
         print(msg)
 
+# Text entry window that stores the entry in a string and returns the results once the Confirm button is pressed
 class TextEntry:
     def __init__(self, master, title = "Text Entry"):
         root = tk.Toplevel(master)
